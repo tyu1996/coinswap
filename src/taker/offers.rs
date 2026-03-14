@@ -559,7 +559,13 @@ impl OfferBook {
     /// Gets all active (good) offers for a given protocol.
     fn active_makers(&self, protocol: &MakerProtocol) -> Vec<OfferAndAddress> {
         let mut makers: Vec<&MakerOfferCandidate> = self.makers.iter().collect();
-        makers.sort_by(|a, b| a.address.0.port.cmp(&b.address.0.port));
+        makers.sort_by(|a, b| {
+            a.address
+                .0
+                .onion_addr
+                .cmp(&b.address.0.onion_addr)
+                .then_with(|| a.address.0.port.cmp(&b.address.0.port))
+        });
         makers
             .into_iter()
             .filter(|m| m.state == MakerState::Good)
@@ -710,14 +716,20 @@ impl TryFrom<String> for MakerAddress {
 }
 
 impl MakerAddress {
+    /// Returns a stable maker identifier for logs and sorting without including network port.
+    pub fn identity(&self) -> &str {
+        &self.0.onion_addr
+    }
+
     fn download_offer_with_retries(self, socks_port: u16) -> Option<OfferAndAddress> {
+        let maker_id = self.identity().to_string();
         for attempt in 1..=FIRST_CONNECT_ATTEMPTS {
             match self.clone().download_offer_auto(socks_port) {
                 Ok(offer) => return Some(offer),
                 Err(e) if attempt < FIRST_CONNECT_ATTEMPTS => {
                     log::debug!(
-                        "Failed to fetch offer from {} (attempt {}/{}): {:?}",
-                        self,
+                        "Failed to fetch offer from maker {} (attempt {}/{}): {:?}",
+                        maker_id,
                         attempt,
                         FIRST_CONNECT_ATTEMPTS,
                         e
@@ -725,7 +737,11 @@ impl MakerAddress {
                     sleep(Duration::from_millis(FIRST_CONNECT_SLEEP_DELAY_SEC));
                 }
                 Err(e) => {
-                    log::debug!("Exhausted retries fetching offer from {}: {:?}", self, e);
+                    log::debug!(
+                        "Exhausted retries fetching offer from maker {}: {:?}",
+                        maker_id,
+                        e
+                    );
                 }
             }
         }
@@ -733,6 +749,7 @@ impl MakerAddress {
     }
 
     fn download_offer_auto(self, socks_port: u16) -> Result<OfferAndAddress, TakerError> {
+        let maker_id = self.identity().to_string();
         match self.fetch_legacy_offer(socks_port) {
             Ok(offer) => {
                 return Ok(OfferAndAddress {
@@ -743,7 +760,7 @@ impl MakerAddress {
                 });
             }
             Err(e) => {
-                log::debug!("Legacy offer fetch failed for {}: {:?}", self, e);
+                log::debug!("Legacy offer fetch failed for maker {}: {:?}", maker_id, e);
             }
         }
 
@@ -757,7 +774,7 @@ impl MakerAddress {
                 });
             }
             Err(e) => {
-                log::debug!("Taproot offer fetch failed for {}: {:?}", self, e);
+                log::debug!("Taproot offer fetch failed for maker {}: {:?}", maker_id, e);
             }
         }
 
@@ -768,7 +785,7 @@ impl MakerAddress {
 
     fn fetch_legacy_offer(&self, socks_port: u16) -> Result<Offer, TakerError> {
         let maker_addr = self.to_string();
-        log::debug!("Downloading offer from {maker_addr}");
+        log::debug!("Downloading offer from maker {}", self.identity());
         let mut socket = if cfg!(feature = "integration-test") {
             TcpStream::connect(&maker_addr)?
         } else {
@@ -799,15 +816,19 @@ impl MakerAddress {
             }
         };
 
-        log::info!("Successfully Downloaded offer from : {maker_addr} ");
+        log::info!(
+            "Successfully downloaded offer from maker {}",
+            self.identity()
+        );
 
         Ok(*offer)
     }
 
     /// Download a single offer from a taproot maker
     fn fetch_taproot_offer(self, socks_port: u16) -> Result<Offer, TakerError> {
+        let maker_id = self.identity().to_string();
         let maker_addr = self.to_string();
-        log::debug!("Downloading offer from taproot maker: {}", maker_addr);
+        log::debug!("Downloading offer from taproot maker {}", maker_id);
         let mut socket =
             connect_to_maker(&maker_addr, socks_port, FIRST_CONNECT_ATTEMPT_TIMEOUT_SEC)?;
 
@@ -855,8 +876,8 @@ impl MakerAddress {
         };
 
         log::info!(
-            "Successfully downloaded offer from taproot maker: {}",
-            maker_addr
+            "Successfully downloaded offer from taproot maker {}",
+            maker_id
         );
 
         Ok(offer)

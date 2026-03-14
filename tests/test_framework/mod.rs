@@ -610,9 +610,10 @@ impl TestFramework {
 
         let makers = makers_config_map // Create the Makers as per given configuration map.
             .into_iter()
-            .map(|(port, behavior)| {
+            .enumerate()
+            .map(|(maker_idx, (port, behavior))| {
                 base_rpc_port += 1;
-                let maker_id = format!("maker{}", port.0); // ex: "maker6102"
+                let maker_id = format!("maker{}", maker_idx + 1);
                 let maker_rpc_config = rpc_config.clone();
                 thread::sleep(Duration::from_secs(5)); // Sleep for some time avoid resource unavailable error.
                 Arc::new(
@@ -742,9 +743,10 @@ impl TestFramework {
 
         let makers = makers_config_map // Create the Makers as per given configuration map.
             .into_iter()
-            .map(|(network_port, socks_port, behavior)| {
+            .enumerate()
+            .map(|(maker_idx, (network_port, socks_port, behavior))| {
                 base_rpc_port += 1;
-                let maker_id = format!("maker{}", network_port); // ex: "maker6102"
+                let maker_id = format!("maker{}", maker_idx + 1);
                 let maker_rpc_config = rpc_config.clone();
                 thread::sleep(Duration::from_secs(5)); // Sleep for some time avoid resource unavailable error.
                 Arc::new(

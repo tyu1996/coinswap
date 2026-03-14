@@ -766,7 +766,7 @@ impl Taker {
             log::info!(
                 "Assigning timelock {} blocks to maker {} (position {}/{})",
                 maker_timelock,
-                suitable_maker.address,
+                suitable_maker.address.identity(),
                 chain_position,
                 self.ongoing_swap_state.swap_params.maker_count - 1
             );
@@ -820,7 +820,7 @@ impl Taker {
                 _ => {
                     log::error!(
                         "Received unexpected message from maker {} | msg: {:?}",
-                        suitable_maker.address,
+                        suitable_maker.address.identity(),
                         response
                     );
                     self.offerbook.add_bad_maker(suitable_maker);
@@ -866,12 +866,12 @@ impl Taker {
         let mut socket = connect_to_maker(&address, self.config.socks_port, TCP_TIMEOUT_SECONDS)?;
 
         send_message(&mut socket, &msg)?;
-        log::info!("===> {msg} | {maker_addr}");
+        log::info!("===> {msg} | {}", maker_addr.identity());
 
         // Read response
         let response_bytes = read_message(&mut socket)?;
         let response: MakerToTakerMessage = serde_cbor::from_slice(&response_bytes)?;
-        log::info!("<=== {} | {maker_addr}", response);
+        log::info!("<=== {} | {}", response, maker_addr.identity());
 
         Ok(response)
     }
@@ -906,7 +906,7 @@ impl Taker {
                     && swap_amount <= bitcoin::Amount::from_sat(oa.offer.max_size);
 
                 log::debug!("Evaluating maker {}: min_size={}, max_size={}, maker_fee={}, min_size_with_fee={}, swap_amount={}, suitable={}",
-                           oa.address, oa.offer.min_size, oa.offer.max_size, maker_fee, min_size_with_fee.to_sat(), swap_amount.to_sat(), is_suitable);
+                           oa.address.identity(), oa.offer.min_size, oa.offer.max_size, maker_fee, min_size_with_fee.to_sat(), swap_amount.to_sat(), is_suitable);
 
                 is_suitable
             })
@@ -1354,7 +1354,7 @@ impl Taker {
             log::info!(
                 "  [Maker {}] Sending private key to {}",
                 maker_index,
-                maker_address
+                maker_address.identity()
             );
 
             // Determine which outgoing key to send
@@ -1424,7 +1424,7 @@ impl Taker {
                 _ => {
                     log::error!(
                         "Received unexpected message from maker {} at index {} | msg: {:?}",
-                        maker_address,
+                        maker_address.identity(),
                         maker_index,
                         response
                     );

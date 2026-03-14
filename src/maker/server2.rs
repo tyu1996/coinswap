@@ -377,12 +377,7 @@ fn handle_client_taproot(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(
     let peer_addr = stream.peer_addr().map_err(NetError::IO)?;
     let ip = peer_addr.ip().to_string();
 
-    log::info!(
-        "[{}] New taproot client connected: {} (port {})",
-        maker.log_id(),
-        ip,
-        peer_addr.port()
-    );
+    log::info!("[{}] New taproot client connected: {}", maker.log_id(), ip);
 
     loop {
         // Check if we should shutdown
@@ -785,7 +780,7 @@ pub fn start_maker_server_taproot(maker: Arc<Maker>) -> Result<(), MakerError> {
     // Start listening for P2P connections
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, network_port))?;
     log::info!(
-        "[{}] Taproot maker server listening on port {network_port}",
+        "[{}] Taproot maker server listening for P2P connections",
         maker.log_id()
     );
 

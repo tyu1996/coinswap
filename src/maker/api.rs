@@ -32,6 +32,7 @@ use bitcoind::bitcoincore_rpc::RpcApi;
 use std::{
     collections::{HashMap, HashSet},
     convert::TryInto,
+    hash::Hasher,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering::Relaxed},
@@ -110,6 +111,13 @@ pub const TIME_RELATIVE_FEE_PCT: f64 = 0.10;
 pub const TIME_RELATIVE_FEE_PCT: f64 = 0.005;
 
 pub const MIN_SWAP_AMOUNT: u64 = 10_000;
+
+fn derive_maker_log_id(wallet_file_name: &str, data_dir: &Path) -> String {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    hasher.write(data_dir.to_string_lossy().as_bytes());
+    let suffix = hasher.finish() as u32;
+    format!("{wallet_file_name}-{suffix:08x}")
+}
 
 /// Interval for redeeming expired bonds, creating new ones if needed,
 #[cfg(feature = "integration-test")]
@@ -286,7 +294,7 @@ impl Maker {
         // Use the provided name or default to `maker-wallet` if not specified.
         let wallet_file_name = wallet_file_name.unwrap_or_else(|| "maker-wallet".to_string());
         let wallet_path = wallets_dir.join(&wallet_file_name);
-        let log_id = wallet_file_name.clone();
+        let log_id = derive_maker_log_id(&wallet_file_name, &data_dir);
 
         let mut rpc_config = rpc_config.unwrap_or_default();
         rpc_config.wallet_name = wallet_file_name;
@@ -298,8 +306,7 @@ impl Maker {
             config.network_port = port;
         }
 
-        let watch_service =
-            start_maker_watch_service(&zmq_addr, &rpc_config, &data_dir, config.network_port)?;
+        let watch_service = start_maker_watch_service(&zmq_addr, &rpc_config, &data_dir, &log_id)?;
 
         let mut wallet = Wallet::load_or_init_wallet(&wallet_path, &rpc_config, password)?;
 

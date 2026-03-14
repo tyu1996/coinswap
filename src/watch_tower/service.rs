@@ -77,7 +77,7 @@ pub fn start_maker_watch_service(
     zmq_addr: &str,
     rpc_config: &RPCConfig,
     data_dir: &Path,
-    network_port: u16,
+    maker_id: &str,
 ) -> Result<WatchService, WatcherError> {
     // Backends
     let backend = ZmqBackend::new(zmq_addr);
@@ -85,8 +85,9 @@ pub fn start_maker_watch_service(
     let blockchain_info = rest_backend.get_blockchain_info()?;
 
     // Registry
+    let maker_registry_id = sanitize_registry_component(maker_id);
     let file_registry = data_dir
-        .join(format!(".maker_{}_watcher", network_port))
+        .join(format!(".maker_{}_watcher", maker_registry_id))
         .join(blockchain_info.chain.to_string());
     let registry = FileRegistry::load(file_registry);
 
@@ -104,4 +105,23 @@ pub fn start_maker_watch_service(
         .expect("failed to spawn watcher thread");
 
     Ok(WatchService::new(tx_requests, rx_responses))
+}
+
+fn sanitize_registry_component(value: &str) -> String {
+    let sanitized = value
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>();
+
+    if sanitized.is_empty() {
+        "maker".to_string()
+    } else {
+        sanitized
+    }
 }

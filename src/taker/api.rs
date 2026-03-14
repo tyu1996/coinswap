@@ -1231,7 +1231,7 @@ impl Taker {
                     log::error!(
                         "Failed to connect to maker {} to send signatures and init next hop, \
                             reattempting {} of {} | error={:?}",
-                        &maker_oa.address,
+                        maker_oa.address.identity(),
                         ii,
                         reconnect_attempts,
                         e
@@ -1474,7 +1474,7 @@ impl Taker {
                 Err(e) => {
                     log::error!(
                         "Could not get Receiver's signatures from maker {}: {e:?}",
-                        previous_maker.peer.address
+                        previous_maker.peer.address.identity()
                     );
                     self.offerbook.add_bad_maker(&previous_maker.peer);
                     return Err(e);
@@ -1483,7 +1483,7 @@ impl Taker {
         };
         log::info!(
             "===> RespContractSigsForRecvrAndSender | {}",
-            this_maker.address
+            this_maker.address.identity()
         );
         let id = self.ongoing_swap_state.id.clone();
         send_message(
@@ -1689,7 +1689,7 @@ impl Taker {
         ) {
             Ok(s) => s,
             Err(e) => {
-                log::warn!("Banning Maker : {}", last_maker.address);
+                log::warn!("Banning Maker : {}", last_maker.address.identity());
                 self.offerbook.add_bad_maker(&last_maker);
                 return Err(e);
             }
@@ -1739,6 +1739,7 @@ impl Taker {
         let mut ii = 0;
 
         let maker_addr_str = maker_address.to_string();
+        let maker_id = maker_address.identity();
 
         let mut socket = if cfg!(feature = "integration-test") {
             TcpStream::connect(maker_addr_str.clone())?
@@ -1755,7 +1756,7 @@ impl Taker {
 
         loop {
             ii += 1;
-            log::info!("===> ReqContractSigsForSender | {maker_addr_str}");
+            log::info!("===> ReqContractSigsForSender | {maker_id}");
             match req_sigs_for_sender_once(
                 &mut socket,
                 outgoing_swapcoins,
@@ -1766,7 +1767,7 @@ impl Taker {
             ) {
                 Ok(ret) => {
                     return {
-                        log::info!("<=== RespContractSigsForSender | {maker_addr_str}");
+                        log::info!("<=== RespContractSigsForSender | {maker_id}");
                         Ok(ret)
                     }
                 }
@@ -1774,7 +1775,7 @@ impl Taker {
                     log::warn!(
                         "Failed to connect to maker {} to request signatures for receiver, \
                                 reattempting {} of {} | error={:?}",
-                        &maker_addr_str,
+                        maker_id,
                         ii,
                         first_connect_attempts,
                         e
@@ -1792,7 +1793,7 @@ impl Taker {
                         log::warn!(
                             "Failed to connect to maker {} to request signatures for receiver, \
                                     reattempt limit exceeded",
-                            &maker_addr_str,
+                            maker_id,
                         );
                         return Err(e);
                     }
@@ -1830,6 +1831,7 @@ impl Taker {
         let mut ii = 0;
 
         let maker_addr_str = maker_address.to_string();
+        let maker_id = maker_address.identity();
         let mut socket = if cfg!(feature = "integration-test") {
             TcpStream::connect(maker_addr_str.clone())?
         } else {
@@ -1845,18 +1847,18 @@ impl Taker {
 
         loop {
             ii += 1;
-            log::info!("===> ReqContractSigsForRecvr | {maker_addr_str}");
+            log::info!("===> ReqContractSigsForRecvr | {maker_id}");
             match req_sigs_for_recvr_once(&mut socket, incoming_swapcoins, receivers_contract_txes)
             {
                 Ok(ret) => {
-                    log::info!("<=== RespContractSigsForRecvr | {maker_addr_str}");
+                    log::info!("<=== RespContractSigsForRecvr | {maker_id}");
                     return Ok(ret);
                 }
                 Err(e) => {
                     log::warn!(
                         "Failed to connect to maker {} to request signatures for receiver, \
                                 reattempting, {} of {} |  error={:?}",
-                        &maker_addr_str,
+                        maker_id,
                         ii,
                         reconnect_attempts,
                         e
@@ -1874,7 +1876,7 @@ impl Taker {
                         log::warn!(
                             "Failed to connect to maker {} to request signatures for receiver, \
                                     reattempt limit exceeded",
-                            &maker_addr_str,
+                            maker_id,
                         );
                         return Err(e);
                     }
@@ -1968,7 +1970,7 @@ impl Taker {
                         log::warn!(
                             "Failed to connect to maker {} to settle coinswap, \
                                     reattempting {} of {} error={:?}",
-                            &maker_address.address,
+                            maker_address.address.identity(),
                             ii,
                             reconnect_attempts,
                             e
@@ -1986,7 +1988,7 @@ impl Taker {
                             log::error!(
                                 "Failed to connect to maker {} to settle coinswap, \
                                         reattempt limit exceeded",
-                                &maker_address.address,
+                                maker_address.address.identity(),
                             );
                             self.offerbook.add_bad_maker(maker_address);
                             return Err(e);
@@ -2008,6 +2010,7 @@ impl Taker {
         receivers_multisig_redeemscripts: &[ScriptBuf],
     ) -> Result<(), TakerError> {
         let maker_addr_str = maker_address.to_string();
+        let maker_id = maker_address.identity();
         let mut socket = if cfg!(feature = "integration-test") {
             TcpStream::connect(maker_addr_str.clone())?
         } else {
@@ -2022,14 +2025,14 @@ impl Taker {
         socket.set_write_timeout(Some(Duration::from_secs(TCP_TIMEOUT_SECONDS)))?;
         handshake_maker(&mut socket)?;
 
-        log::info!("===> HashPreimage | {maker_address}");
+        log::info!("===> HashPreimage | {maker_id}");
         let maker_private_key_handover = send_hash_preimage_and_get_private_keys(
             &mut socket,
             senders_multisig_redeemscripts,
             receivers_multisig_redeemscripts,
             &self.ongoing_swap_state.active_preimage,
         )?;
-        log::info!("<=== PrivateKeyHandover | {maker_address}");
+        log::info!("<=== PrivateKeyHandover | {maker_id}");
 
         let privkeys_reply = if self.ongoing_swap_state.taker_position == TakerPosition::FirstPeer {
             self.ongoing_swap_state
@@ -2062,7 +2065,7 @@ impl Taker {
             *outgoing_privkeys = maker_private_key_handover.multisig_privkeys;
             ret
         })?;
-        log::info!("===> PrivateKeyHandover | {maker_address}");
+        log::info!("===> PrivateKeyHandover | {maker_id}");
         send_message(
             &mut socket,
             &TakerToMakerMessage::RespPrivKeyHandover(PrivKeyHandover {
@@ -2327,7 +2330,7 @@ impl Taker {
         socket.set_write_timeout(Some(reconnect_timeout))?;
 
         send_message(&mut socket, &msg)?;
-        log::info!("===> {msg} | {maker_addr}");
+        log::info!("===> {msg} | {}", maker_addr.identity());
 
         Ok(())
     }
