@@ -164,7 +164,7 @@ fn setup_fidelity_bond_taproot(
 
         log::info!(
             "[{}] Using existing fidelity bond at outpoint {} | index {} | Amount {:?} sats | Remaining Timelock for expiry : {:?} Blocks | Current Bond Value : {:?} sats",
-            maker.config.network_port,
+            maker.log_id(),
             proof_message.bond.outpoint,
             i,
             bond.amount.to_sat(),
@@ -181,14 +181,14 @@ fn setup_fidelity_bond_taproot(
     // No active Fidelity Bonds found. Creating one.
     log::info!(
         "[{}] No active Fidelity Bonds found. Creating one.",
-        maker.config.network_port
+        maker.log_id()
     );
 
     let amount = Amount::from_sat(maker.config.fidelity_amount);
 
     log::info!(
         "[{}] Fidelity value chosen = {:?} sats",
-        maker.config.network_port,
+        maker.log_id(),
         amount.to_sat()
     );
 
@@ -214,7 +214,7 @@ fn setup_fidelity_bond_taproot(
 
     log::info!(
         "[{}] Fidelity timelock {:?} blocks",
-        maker.config.network_port,
+        maker.log_id(),
         locktime.to_consensus_u32() - current_height
     );
 
@@ -246,7 +246,7 @@ fn setup_fidelity_bond_taproot(
                 {
                     log::warn!(
                         "[{}] Insufficient fund to create fidelity bond.",
-                        maker.config.network_port
+                        maker.log_id()
                     );
                     let amount = required - available;
                     let addr = maker
@@ -254,28 +254,22 @@ fn setup_fidelity_bond_taproot(
                         .write()?
                         .get_next_external_address(AddressType::P2TR)?;
 
-                    log::info!("[{}] Send at least {:.8} BTC to {:?} | If you send extra, that will be added to your wallet balance", maker.config.network_port, Amount::from_sat(amount).to_btc(), addr);
+                    log::info!("[{}] Send at least {:.8} BTC to {:?} | If you send extra, that will be added to your wallet balance", maker.log_id(), Amount::from_sat(amount).to_btc(), addr);
 
                     let total_sleep = sleep_increment * sleep_multiplier.min(10 * 60);
-                    log::info!(
-                        "[{}] Next sync in {total_sleep:?} secs",
-                        maker.config.network_port
-                    );
+                    log::info!("[{}] Next sync in {total_sleep:?} secs", maker.log_id());
                     thread::sleep(Duration::from_secs(total_sleep));
                 } else {
                     log::error!(
                         "[{}] Fidelity Bond Creation failed: {:?}. Shutting Down Maker server",
-                        maker.config.network_port,
+                        maker.log_id(),
                         e
                     );
                     return Err(e.into());
                 }
             }
             Ok(i) => {
-                log::info!(
-                    "[{}] Successfully created fidelity bond",
-                    maker.config.network_port
-                );
+                log::info!("[{}] Successfully created fidelity bond", maker.log_id());
                 let proof_message = maker
                     .wallet()
                     .read()?
@@ -329,7 +323,7 @@ fn check_swap_liquidity_taproot(maker: &Maker) -> Result<(), MakerError> {
                 .get_next_external_address(AddressType::P2TR)?;
             log::warn!(
                 "[{}] Low taproot swap liquidity | Min: {} sats | Available: {} sats | Add Funds to: {:?}",
-                maker.config.network_port,
+                maker.log_id(),
                 min_required,
                 offer_max_size,
                 funding_addr,
@@ -337,7 +331,7 @@ fn check_swap_liquidity_taproot(maker: &Maker) -> Result<(), MakerError> {
             sleep_duration = (sleep_duration + sleep_incremental).min(10 * 60); // Capped at 1 Block interval
             log::info!(
                 "[{}] Next liquidity check in {:?} seconds",
-                maker.config.network_port,
+                maker.log_id(),
                 sleep_duration
             );
 
@@ -345,7 +339,7 @@ fn check_swap_liquidity_taproot(maker: &Maker) -> Result<(), MakerError> {
         } else {
             log::info!(
                 "[{}] Taproot swap liquidity ready: {} sats | Min: {} sats | Listening for requests.",
-                maker.config.network_port,
+                maker.log_id(),
                 offer_max_size,
                 min_required
             );
@@ -363,16 +357,12 @@ fn check_connection_with_core_taproot(maker: &Maker) -> Result<(), MakerError> {
         Ok(block_count) => {
             log::debug!(
                 "[{}] Bitcoin Core connection OK, block height: {}",
-                maker.config.network_port,
+                maker.log_id(),
                 block_count
             );
         }
         Err(e) => {
-            log::error!(
-                "[{}] Bitcoin Core connection failed: {}",
-                maker.config.network_port,
-                e
-            );
+            log::error!("[{}] Bitcoin Core connection failed: {}", maker.log_id(), e);
             return Err(WalletError::Rpc(e).into());
         }
     }
@@ -389,7 +379,7 @@ fn handle_client_taproot(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(
 
     log::info!(
         "[{}] New taproot client connected: {} (port {})",
-        maker.config.network_port,
+        maker.log_id(),
         ip,
         peer_addr.port()
     );
@@ -399,7 +389,7 @@ fn handle_client_taproot(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(
         if maker.shutdown.load(Relaxed) {
             log::info!(
                 "[{}] Shutdown signal received, closing connection",
-                maker.config.network_port
+                maker.log_id()
             );
             break;
         }
@@ -410,13 +400,13 @@ fn handle_client_taproot(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(
             Err(e) => {
                 if let NetError::IO(io_err) = &e {
                     if io_err.kind() == ErrorKind::UnexpectedEof {
-                        log::info!("[{}] Client {} disconnected", maker.config.network_port, ip);
+                        log::info!("[{}] Client {} disconnected", maker.log_id(), ip);
                         break;
                     }
                 }
                 log::error!(
                     "[{}] Failed to read message from {}: {:?}",
-                    maker.config.network_port,
+                    maker.log_id(),
                     ip,
                     e
                 );
@@ -426,19 +416,19 @@ fn handle_client_taproot(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(
 
         log::debug!(
             "[{}] Received {} bytes from {}",
-            maker.config.network_port,
+            maker.log_id(),
             message_bytes.len(),
             ip
         );
         let message = match serde_cbor::from_slice::<TakerToMakerMessage>(&message_bytes) {
             Ok(msg) => {
-                log::info!("[{}] <=== {}", maker.config.network_port, msg);
+                log::info!("[{}] <=== {}", maker.log_id(), msg);
                 msg
             }
             Err(e) => {
                 log::error!(
                     "[{}] Failed to deserialize message from {}: {:?}",
-                    maker.config.network_port,
+                    maker.log_id(),
                     ip,
                     e
                 );
@@ -462,7 +452,7 @@ fn handle_client_taproot(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(
                 TakerToMakerMessage::GetOffer(_) => {
                     log::info!(
                         "[{}] Using temporary connection state for GetOffer",
-                        maker.config.network_port,
+                        maker.log_id(),
                     );
                     // This connection state won't be persisted
                     ConnectionState::default()
@@ -471,7 +461,7 @@ fn handle_client_taproot(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(
                     Some((state, _)) => {
                         log::info!(
                             "[{}] Protocol Violation: Found existing ConnectionState {:?} for SwapDetails for this SwapId:{},",
-                            maker.config.network_port,
+                            maker.log_id(),
                             state,
                             swap_id,
                         );
@@ -482,7 +472,7 @@ fn handle_client_taproot(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(
                     None => {
                         log::info!(
                             "[{}] Creating new connection state for SwapDetails",
-                            maker.config.network_port
+                            maker.log_id()
                         );
                         ConnectionState::default()
                     }
@@ -492,7 +482,7 @@ fn handle_client_taproot(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(
                     None => {
                         log::info!(
                                 "[{}] No connection state found for swap_id={:?}. GetOffer must be sent first.",
-                                maker.config.network_port,
+                                maker.log_id(),
                                 &swap_id
                             );
                         return Err(MakerError::General("No connection state found"));
@@ -507,7 +497,7 @@ fn handle_client_taproot(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(
             Err(e) => {
                 log::error!(
                     "[{}] Error handling message from {}: {:?}",
-                    maker.config.network_port,
+                    maker.log_id(),
                     ip,
                     e
                 );
@@ -555,10 +545,7 @@ fn handle_client_taproot(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(
                 // Check if this is a behavior-triggered error
                 match &e {
                     MakerError::General(msg) if msg.contains("behavior") => {
-                        log::info!(
-                            "[{}] Behavior-triggered disconnection",
-                            maker.config.network_port
-                        );
+                        log::info!("[{}] Behavior-triggered disconnection", maker.log_id());
                     }
                     _ => {}
                 }
@@ -571,7 +558,7 @@ fn handle_client_taproot(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(
             let mut ongoing_swaps = maker.ongoing_swap_state.lock()?;
             log::info!(
                 "[{}] Persisting connection state for {}: swap_amount={}, my_privkey_is_some={}",
-                maker.config.network_port,
+                maker.log_id(),
                 ip,
                 connection_state.swap_amount,
                 connection_state.incoming_contract.my_privkey.is_some()
@@ -580,29 +567,25 @@ fn handle_client_taproot(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(
         }
         // Send response if we have one (only applies to taker messages)
         if let Some(response_msg) = response {
-            log::info!("[{}] ===> {}", maker.config.network_port, response_msg);
+            log::info!("[{}] ===> {}", maker.log_id(), response_msg);
 
             if let Err(e) = send_message(stream, &response_msg) {
                 log::error!(
                     "[{}] Failed to send response to {}: {:?}",
-                    maker.config.network_port,
+                    maker.log_id(),
                     ip,
                     e
                 );
                 break;
             }
 
-            log::info!(
-                "[{}] Successfully sent response to {}",
-                maker.config.network_port,
-                ip
-            );
+            log::info!("[{}] Successfully sent response to {}", maker.log_id(), ip);
 
             if let MakerToTakerMessage::PrivateKeyHandover(_) = &response_msg {
                 // Swap completed successfully - remove outgoing swapcoin and ongoing swap state
                 log::info!(
                     "[{}] Swap completed successfully with {}, removing from ongoing swaps",
-                    maker.config.network_port,
+                    maker.log_id(),
                     ip
                 );
 
@@ -616,7 +599,7 @@ fn handle_client_taproot(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(
                     wallet.remove_outgoing_swapcoin_v2(&outgoing_txid);
                     log::info!(
                         "[{}] Removed outgoing swapcoin {} after PrivateKeyHandover sent",
-                        maker.config.network_port,
+                        maker.log_id(),
                         outgoing_txid
                     );
                     wallet.save_to_disk()?;
@@ -630,24 +613,24 @@ fn handle_client_taproot(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(
         }
     }
 
-    log::info!(
-        "[{}] Client {} session ended",
-        maker.config.network_port,
-        ip
-    );
+    log::info!("[{}] Client {} session ended", maker.log_id(), ip);
     Ok(())
 }
 
 /// Starts the taproot maker server
 pub fn start_maker_server_taproot(maker: Arc<Maker>) -> Result<(), MakerError> {
     let network_port = maker.config.network_port;
-    log::info!("[{network_port}] Starting taproot coinswap maker server",);
+    log::info!(
+        "[{}] Starting taproot coinswap maker server",
+        maker.log_id()
+    );
 
     // Set up network
     let maker_address = network_bootstrap_taproot(maker.clone())?;
 
     log::info!(
-        "[{network_port}] Taproot maker initialized - Address: {}",
+        "[{}] Taproot maker initialized - Address: {}",
+        maker.log_id(),
         maker_address,
     );
     // Check swap liquidity before spawning the threads
@@ -725,7 +708,7 @@ pub fn start_maker_server_taproot(maker: Arc<Maker>) -> Result<(), MakerError> {
                 if check_is_due && swaps_empty {
                     log::info!(
                         "[{}] Running periodic fidelity bond check",
-                        maker_clone_fidelity.config.network_port
+                        maker_clone_fidelity.log_id()
                     );
                     if let Err(e) = manage_fidelity_bonds_taproot(
                         maker_clone_fidelity.clone(),
@@ -786,7 +769,8 @@ pub fn start_maker_server_taproot(maker: Arc<Maker>) -> Result<(), MakerError> {
         let (inc, out) = maker.wallet.read()?.find_unfinished_swapcoins_v2();
         if !inc.is_empty() || !out.is_empty() {
             log::info!(
-                "[{network_port}] Incomplete taproot swaps detected ({} incoming, {} outgoing). Starting recovery.",
+                "[{}] Incomplete taproot swaps detected ({} incoming, {} outgoing). Starting recovery.",
+                maker.log_id(),
                 inc.len(),
                 out.len()
             );
@@ -796,11 +780,14 @@ pub fn start_maker_server_taproot(maker: Arc<Maker>) -> Result<(), MakerError> {
 
     // Mark setup as complete
     maker.is_setup_complete.store(true, Relaxed);
-    log::info!("[{network_port}] Taproot maker setup completed",);
+    log::info!("[{}] Taproot maker setup completed", maker.log_id());
 
     // Start listening for P2P connections
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, network_port))?;
-    log::info!("[{network_port}] Taproot maker server listening on port {network_port}",);
+    log::info!(
+        "[{}] Taproot maker server listening on port {network_port}",
+        maker.log_id()
+    );
 
     // Set listener to non-blocking mode to allow periodic shutdown checks
     listener.set_nonblocking(true)?;
@@ -810,13 +797,16 @@ pub fn start_maker_server_taproot(maker: Arc<Maker>) -> Result<(), MakerError> {
         match listener.accept() {
             Ok((mut stream, _)) => {
                 if let Err(e) = handle_client_taproot(&maker, &mut stream) {
-                    log::error!("[{network_port}] Error Handling client request {e:?}");
+                    log::error!("[{}] Error Handling client request {e:?}", maker.log_id());
                 }
             }
 
             Err(e) => {
                 if e.kind() != ErrorKind::WouldBlock {
-                    log::error!("[{network_port}] Error accepting incoming connection: {e:?}");
+                    log::error!(
+                        "[{}] Error accepting incoming connection: {e:?}",
+                        maker.log_id()
+                    );
                 }
             }
         };
@@ -824,10 +814,7 @@ pub fn start_maker_server_taproot(maker: Arc<Maker>) -> Result<(), MakerError> {
         sleep(HEART_BEAT_INTERVAL);
     }
 
-    log::info!(
-        "[{}] Taproot maker server shutting down",
-        maker.config.network_port
-    );
+    log::info!("[{}] Taproot maker server shutting down", maker.log_id());
 
     maker.watch_service.shutdown();
 
@@ -836,9 +823,6 @@ pub fn start_maker_server_taproot(maker: Arc<Maker>) -> Result<(), MakerError> {
 
     log::info!("sync at:----Taproot server shutdown----");
     maker.wallet().write()?.sync_and_save()?;
-    log::info!(
-        "[{}] Taproot maker server stopped",
-        maker.config.network_port
-    );
+    log::info!("[{}] Taproot maker server stopped", maker.log_id());
     Ok(())
 }

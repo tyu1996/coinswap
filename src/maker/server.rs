@@ -237,17 +237,14 @@ fn setup_fidelity_bond(maker: &Maker, maker_address: &str) -> Result<FidelityPro
                     } else {
                         log::error!(
                             "[{}] Fidelity Bond Creation failed: {:?}. Shutting Down Maker server",
-                            maker.config.network_port,
+                            maker.log_id(),
                             e
                         );
                         return Err(e.into());
                     }
                 }
                 Ok(i) => {
-                    log::info!(
-                        "[{}] Successfully created fidelity bond",
-                        maker.config.network_port
-                    );
+                    log::info!("[{}] Successfully created fidelity bond", maker.log_id());
                     let highest_proof = maker
                         .get_wallet()
                         .read()?
@@ -291,7 +288,7 @@ fn check_swap_liquidity(maker: &Maker) -> Result<(), MakerError> {
                 .get_next_external_address(AddressType::P2WPKH)?;
             log::warn!(
                 "[{}] Low Swap Liquidity | Min: {} sats | Available: {} sats. Add funds to {:?}",
-                maker.config.network_port,
+                maker.log_id(),
                 min_required,
                 offer_max_size,
                 addr,
@@ -303,7 +300,7 @@ fn check_swap_liquidity(maker: &Maker) -> Result<(), MakerError> {
         } else {
             log::info!(
                 "[{}] Swap Liquidity ready: {} sats | Min: {} sats | Listening for requests.",
-                maker.config.network_port,
+                maker.log_id(),
                 offer_max_size,
                 min_required
             );
@@ -321,16 +318,13 @@ fn check_connection_with_core(maker: &Maker) -> Result<(), MakerError> {
         if let Err(e) = maker.wallet.read()?.rpc.get_blockchain_info() {
             log::error!(
                 "[{}] RPC Connection failed | Error: {} | Reattempting...",
-                maker.config.network_port,
+                maker.log_id(),
                 e
             );
             rcp_ping_success = false;
         } else {
             if !rcp_ping_success {
-                log::info!(
-                    "[{}] Bitcoin Core RPC connection is live.",
-                    maker.config.network_port
-                );
+                log::info!("[{}] Bitcoin Core RPC connection is live.", maker.log_id());
             }
 
             break;
@@ -355,11 +349,11 @@ fn handle_client(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(), Maker
             Err(e) => {
                 if let NetError::IO(e) = e {
                     if e.kind() == ErrorKind::UnexpectedEof {
-                        log::info!("[{}] Connection ended.", maker.config.network_port);
+                        log::info!("[{}] Connection ended.", maker.log_id());
                         break;
                     } else {
                         // For any other errors, report them
-                        log::error!("[{}] Net Error: {}", maker.config.network_port, e);
+                        log::error!("[{}] Net Error: {}", maker.log_id(), e);
                         continue;
                     }
                 }
@@ -367,14 +361,14 @@ fn handle_client(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(), Maker
         }
         let taker_msg = serde_cbor::from_slice::<TakerToMakerMessage>(&bytes)?;
 
-        log::info!("[{}] <=== {}", maker.config.network_port, taker_msg);
+        log::info!("[{}] <=== {}", maker.log_id(), taker_msg);
 
         let reply = handle_message(maker, &mut connection_state, taker_msg);
 
         match reply {
             Ok(reply) => {
                 if let Some(message) = reply {
-                    log::info!("[{}] ===> {} ", maker.config.network_port, message);
+                    log::info!("[{}] ===> {} ", maker.log_id(), message);
                     if let Err(e) = send_message(stream, &message) {
                         log::error!("Closing due to IO error in sending message: {e:?}");
                         continue;
@@ -388,14 +382,14 @@ fn handle_client(maker: &Arc<Maker>, stream: &mut TcpStream) -> Result<(), Maker
                     MakerError::SpecialBehaviour(sp) => {
                         log::error!(
                             "[{}] Maker Special Behavior Triggered Disconnection : {:?}",
-                            maker.config.network_port,
+                            maker.log_id(),
                             sp
                         );
                     }
                     e => {
                         log::error!(
                             "[{}] Internal message handling error occurred: {:?}",
-                            maker.config.network_port,
+                            maker.log_id(),
                             e
                         );
                     }
@@ -443,18 +437,17 @@ pub fn start_maker_server(maker: Arc<Maker>) -> Result<(), MakerError> {
         let wallet = maker.get_wallet().read()?;
         log::info!(
             "[{}] Bitcoin Network: {}",
-            network_port,
+            maker.log_id(),
             wallet.store.network
         );
         log::info!(
             "[{}] Spendable Wallet Balance: {}",
-            network_port,
+            maker.log_id(),
             wallet.get_balances()?.spendable
         );
     }
 
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, maker.config.network_port))
-        .map_err(NetError::IO)?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, network_port)).map_err(NetError::IO)?;
     listener.set_nonblocking(true)?; // Needed to not block a thread waiting for incoming connection.
 
     if !maker.shutdown.load(Relaxed) {
@@ -465,7 +458,10 @@ pub fn start_maker_server(maker: Arc<Maker>) -> Result<(), MakerError> {
         let idle_conn_check_thread = thread::Builder::new()
             .name("Idle Client Checker Thread".to_string())
             .spawn(move || {
-                log::info!("[{network_port}] Spawning Client connection status checker thread");
+                log::info!(
+                    "[{}] Spawning Client connection status checker thread",
+                    maker_clone.log_id()
+                );
                 if let Err(e) = check_for_idle_states(maker_clone.clone()) {
                     log::error!("Failed checking client's idle state {e:?}");
                     maker_clone.shutdown.store(true, Relaxed);
@@ -481,7 +477,10 @@ pub fn start_maker_server(maker: Arc<Maker>) -> Result<(), MakerError> {
         let contract_watcher_thread = thread::Builder::new()
             .name("Contract Watcher Thread".to_string())
             .spawn(move || {
-                log::info!("[{network_port}] Spawning contract-watcher thread");
+                log::info!(
+                    "[{}] Spawning contract-watcher thread",
+                    maker_clone.log_id()
+                );
                 if let Err(e) = check_for_broadcasted_contracts(maker_clone.clone()) {
                     maker_clone.shutdown.store(true, Relaxed);
                     log::error!("Failed checking broadcasted contracts {e:?}");
@@ -495,7 +494,7 @@ pub fn start_maker_server(maker: Arc<Maker>) -> Result<(), MakerError> {
         let rpc_thread = thread::Builder::new()
             .name("RPC Thread".to_string())
             .spawn(move || {
-                log::info!("[{network_port}] Spawning RPC server thread");
+                log::info!("[{}] Spawning RPC server thread", maker_clone.log_id());
                 match start_rpc_server(maker_clone.clone()) {
                     Ok(_) => (),
                     Err(e) => {
@@ -517,7 +516,7 @@ pub fn start_maker_server(maker: Arc<Maker>) -> Result<(), MakerError> {
         }
 
         maker.is_setup_complete.store(true, Relaxed);
-        log::info!("[{}] Server Setup completed!! Use maker-cli to operate the server and the internal wallet.", maker.config.network_port);
+        log::info!("[{}] Server Setup completed!! Use maker-cli to operate the server and the internal wallet.", maker.log_id());
     }
 
     while !maker.shutdown.load(Relaxed) {
@@ -542,16 +541,19 @@ pub fn start_maker_server(maker: Arc<Maker>) -> Result<(), MakerError> {
         }
         match listener.accept() {
             Ok((mut stream, _)) => {
-                log::info!("[{network_port}] Received incoming connection");
+                log::info!("[{}] Received incoming connection", maker.log_id());
 
                 if let Err(e) = handle_client(&maker, &mut stream) {
-                    log::error!("[{network_port}] Error Handling client request {e:?}");
+                    log::error!("[{}] Error Handling client request {e:?}", maker.log_id());
                 }
             }
 
             Err(e) => {
                 if e.kind() != ErrorKind::WouldBlock {
-                    log::error!("[{network_port}] Error accepting incoming connection: {e:?}");
+                    log::error!(
+                        "[{}] Error accepting incoming connection: {e:?}",
+                        maker.log_id()
+                    );
                 }
             }
         };
@@ -569,7 +571,7 @@ pub fn start_maker_server(maker: Arc<Maker>) -> Result<(), MakerError> {
         sleep(HEART_BEAT_INTERVAL);
     }
 
-    log::info!("[{network_port}] Maker is shutting down.");
+    log::info!("[{}] Maker is shutting down.", maker.log_id());
 
     maker.watch_service.shutdown();
 

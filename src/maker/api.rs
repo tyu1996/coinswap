@@ -175,14 +175,14 @@ pub(crate) struct ConnectionState {
 
 pub(crate) struct ThreadPool {
     pub(crate) threads: Mutex<Vec<JoinHandle<()>>>,
-    pub(crate) port: u16,
+    pub(crate) owner_id: String,
 }
 
 impl ThreadPool {
-    pub(crate) fn new(port: u16) -> Self {
+    pub(crate) fn new(owner_id: String) -> Self {
         Self {
             threads: Mutex::new(Vec::new()),
-            port,
+            owner_id,
         }
     }
 
@@ -206,13 +206,13 @@ impl ThreadPool {
 
             match thread.join() {
                 Ok(_) => {
-                    log::info!("[{}] Thread {} joined", self.port, thread_name);
+                    log::info!("[{}] Thread {} joined", self.owner_id, thread_name);
                     joined_count += 1;
                 }
                 Err(e) => {
                     log::error!(
                         "[{}] Error {:?} while joining thread {}",
-                        self.port,
+                        self.owner_id,
                         e,
                         thread_name
                     );
@@ -241,6 +241,8 @@ pub struct Maker {
     pub(crate) highest_fidelity_proof: RwLock<Option<FidelityProof>>,
     /// Is setup complete
     pub is_setup_complete: AtomicBool,
+    /// Stable maker identifier used in logs.
+    log_id: String,
     /// Path for the data directory.
     data_dir: PathBuf,
     /// Thread pool for managing all spawned threads
@@ -284,6 +286,7 @@ impl Maker {
         // Use the provided name or default to `maker-wallet` if not specified.
         let wallet_file_name = wallet_file_name.unwrap_or_else(|| "maker-wallet".to_string());
         let wallet_path = wallets_dir.join(&wallet_file_name);
+        let log_id = wallet_file_name.clone();
 
         let mut rpc_config = rpc_config.unwrap_or_default();
         rpc_config.wallet_name = wallet_file_name;
@@ -324,8 +327,6 @@ impl Maker {
         log::info!("Sync at:----Maker init----");
         wallet.sync_and_save()?;
 
-        let network_port = config.network_port;
-
         Ok(Self {
             behavior,
             config,
@@ -334,8 +335,9 @@ impl Maker {
             ongoing_swap_state: Mutex::new(HashMap::new()),
             highest_fidelity_proof: RwLock::new(None),
             is_setup_complete: AtomicBool::new(false),
+            log_id: log_id.clone(),
             data_dir,
-            thread_pool: Arc::new(ThreadPool::new(network_port)),
+            thread_pool: Arc::new(ThreadPool::new(log_id)),
             watch_service,
         })
     }
@@ -348,6 +350,11 @@ impl Maker {
     /// Returns a reference to the Maker's wallet.
     pub fn get_wallet(&self) -> &RwLock<Wallet> {
         &self.wallet
+    }
+
+    /// Returns maker identifier used for logging.
+    pub(crate) fn log_id(&self) -> &str {
+        &self.log_id
     }
 
     /// Ensures all unconfirmed fidelity bonds in the maker's wallet are tracked until confirmation.  
@@ -570,6 +577,9 @@ impl MakerRpc for Maker {
     fn config(&self) -> &MakerConfig {
         &self.config
     }
+    fn log_id(&self) -> &str {
+        Maker::log_id(self)
+    }
     fn shutdown(&self) -> &AtomicBool {
         &self.shutdown
     }
@@ -620,7 +630,7 @@ pub(crate) fn check_for_broadcasted_contracts(maker: Arc<Maker>) -> Result<(), M
                         // Something is broadcasted. Report, Recover and Abort.
                         log::warn!(
                             "[{}] Contract txs broadcasted!! txid: {} Recovering from ongoing swaps.",
-                            maker.config.network_port,
+                            maker.log_id(),
                             txid
                         );
                         failed_swap_ip.push(ip.clone());
@@ -629,7 +639,7 @@ pub(crate) fn check_for_broadcasted_contracts(maker: Arc<Maker>) -> Result<(), M
                         let maker_clone = maker.clone();
                         log::info!(
                             "[{}] Spawning recovery thread after seeing contracts in mempool",
-                            maker.config.network_port
+                            maker.log_id()
                         );
 
                         let incomings = connection_state.incoming_swapcoins.clone();
@@ -706,7 +716,7 @@ pub(crate) fn check_for_idle_states(maker: Arc<Maker>) -> Result<(), MakerError>
                 if no_response_since > IDLE_CONNECTION_TIMEOUT {
                     log::error!(
                         "[{}] Potential Dropped Connection from taker. No response since : {} secs. Recovering from swap",
-                        maker.config.network_port,
+                        maker.log_id(),
                         no_response_since.as_secs()
                     );
                     bad_ip.push(ip.clone());
@@ -714,7 +724,7 @@ pub(crate) fn check_for_idle_states(maker: Arc<Maker>) -> Result<(), MakerError>
                     let maker_clone = maker.clone();
                     log::info!(
                         "[{}] Spawning recovery thread after Taker dropped",
-                        maker.config.network_port
+                        maker.log_id()
                     );
 
                     let incomings = state.incoming_swapcoins.clone();
@@ -767,7 +777,7 @@ pub(crate) fn recover_from_swap(
 
     log::info!(
         "[{}] recover_from_swap started | height={} timelock_expiry={}",
-        maker.config.network_port,
+        maker.log_id(),
         start_height,
         timelock_expiry
     );
@@ -783,7 +793,7 @@ pub(crate) fn recover_from_swap(
         if current_height >= timelock_expiry {
             log::info!(
                 "[{}] timelock expired at {} (expiry={}), using timelock path",
-                maker.config.network_port,
+                maker.log_id(),
                 current_height,
                 timelock_expiry
             );
@@ -803,7 +813,7 @@ pub(crate) fn recover_from_swap(
         if all_preimages_known {
             log::info!(
                 "[{}] all preimages known at height {}, using hashlock path",
-                maker.config.network_port,
+                maker.log_id(),
                 current_height
             );
             return recover_via_hashlock(maker, incoming_swapcoins);
@@ -831,7 +841,7 @@ fn recover_via_hashlock(
             .spend_from_hashlock_contract(&infos, &maker.watch_service)?;
         log::info!(
             "[{}] Maker hashlock recovery: {}/{} txs broadcasted",
-            maker.config.network_port,
+            maker.log_id(),
             broadcasted.len(),
             incoming.len()
         );
@@ -886,7 +896,7 @@ fn recover_via_timelock(
             .spend_from_timelock_contract(&infos, &maker.watch_service)?;
         log::info!(
             "[{}] Maker timelock recovery: {}/{} txs broadcasted",
-            maker.config.network_port,
+            maker.log_id(),
             broadcasted.len(),
             outgoing.len()
         );
@@ -945,7 +955,7 @@ fn check_for_watch_response(
     for transaction in responses {
         log::info!(
             "[{}] Received WatchResponse with mempool txs: {:?}",
-            maker.config.network_port,
+            maker.log_id(),
             transaction
         );
 
@@ -1002,7 +1012,7 @@ fn update_swapcoins_with_preimages<T: SwapCoin>(
                 if apply_preimage(&redeemscript, *preimage) {
                     log::info!(
                         "[{}] Applied preimage for {} swapcoin {:?}",
-                        maker.config.network_port,
+                        maker.log_id(),
                         if is_incoming { "incoming" } else { "outgoing" },
                         redeemscript
                     );

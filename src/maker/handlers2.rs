@@ -31,11 +31,7 @@ pub(crate) fn handle_message_taproot(
     connection_state: &mut ConnectionState,
     message: TakerToMakerMessage,
 ) -> Result<Option<MakerToTakerMessage>, MakerError> {
-    log::debug!(
-        "[{}] Handling message: {:?}",
-        maker.config.network_port,
-        message
-    );
+    log::debug!("[{}] Handling message: {:?}", maker.log_id(), message);
 
     // Handle messages based on their type, not on expected state
     match message {
@@ -57,14 +53,14 @@ fn handle_get_offer(
     maker: &Arc<Maker>,
     _get_offer: GetOffer,
 ) -> Result<Option<MakerToTakerMessage>, MakerError> {
-    log::info!("[{}] Handling GetOffer request", maker.config.network_port);
+    log::info!("[{}] Handling GetOffer request", maker.log_id());
 
     // Create offer using the new api2 implementation
     let offer = maker.create_offer()?;
 
     log::info!(
         "[{}] Sending offer: min_size={}, max_size={}",
-        maker.config.network_port,
+        maker.log_id(),
         offer.min_size,
         offer.max_size
     );
@@ -80,7 +76,7 @@ fn handle_swap_details(
 ) -> Result<Option<MakerToTakerMessage>, MakerError> {
     log::info!(
         "[{}] Handling SwapDetails: amount={}, timelock={}, tx_count={}",
-        maker.config.network_port,
+        maker.log_id(),
         swap_details.amount,
         swap_details.timelock,
         swap_details.no_of_tx
@@ -127,7 +123,7 @@ fn handle_swap_details(
 
         log::debug!(
             "[{}] Reserved {} UTXOs for swap",
-            maker.config.network_port,
+            maker.log_id(),
             connection_state.reserve_utxo.len(),
         );
 
@@ -139,7 +135,7 @@ fn handle_swap_details(
 
     log::info!(
         "[{}] Inserted state for swap id: {}",
-        maker.config.network_port,
+        maker.log_id(),
         swap_details.id
     );
 
@@ -148,18 +144,14 @@ fn handle_swap_details(
 
     // Calculate our fee for this swap
     let our_fee = maker.calculate_swap_fee(swap_details.amount, swap_details.timelock);
-    log::info!(
-        "[{}] Calculated fee: {}",
-        maker.config.network_port,
-        our_fee
-    );
+    log::info!("[{}] Calculated fee: {}", maker.log_id(), our_fee);
 
     // Check for CloseAfterAckResponse behavior
     #[cfg(feature = "integration-test")]
     if maker.behavior == super::api2::MakerBehavior::CloseAfterAckResponse {
         log::warn!(
             "[{}] Maker behavior: CloseAfterAckResponse - Closing connection after sending Ack Response message to taker",
-            maker.config.network_port
+            maker.log_id()
         );
         return Err(MakerError::General(
             "Maker closing connection after sending AckResponse to taker (test behavior)",
@@ -182,7 +174,7 @@ fn handle_senders_contract(
 ) -> Result<Option<MakerToTakerMessage>, MakerError> {
     log::info!(
         "[{}] Handling SendersContract with {} contracts",
-        maker.config.network_port,
+        maker.log_id(),
         senders_contract.contract_txs.len()
     );
 
@@ -191,7 +183,7 @@ fn handle_senders_contract(
     if maker.behavior == super::api2::MakerBehavior::CloseAtContractSigsExchange {
         log::warn!(
             "[{}] Maker behavior: CloseAtContractSigsExchange - Closing connection after receiving incoming contract",
-            maker.config.network_port
+            maker.log_id()
         );
         return Err(MakerError::General(
             "Maker closing connection at contract exchange (test behavior)",
@@ -225,14 +217,14 @@ fn handle_senders_contract(
         wallet.save_to_disk()?;
         log::info!(
             "[{}] Persisted incoming and outgoing swapcoins with swap_id={} to wallet",
-            maker.config.network_port,
+            maker.log_id(),
             swap_id
         );
     }
 
     log::info!(
         "[{}] Sending SenderContractFromMaker with {} contracts",
-        maker.config.network_port,
+        maker.log_id(),
         receiver_contract.contract_txs.len()
     );
 

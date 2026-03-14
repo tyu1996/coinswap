@@ -23,6 +23,7 @@ pub trait MakerRpc {
     fn wallet(&self) -> &RwLock<Wallet>;
     fn data_dir(&self) -> &Path;
     fn config(&self) -> &MakerConfig;
+    fn log_id(&self) -> &str;
     fn shutdown(&self) -> &AtomicBool;
     fn get_tor_hostname(&self) -> Result<String, TorError>;
 }
@@ -120,8 +121,7 @@ fn handle_request<M: MakerRpc>(maker: &Arc<M>, socket: &mut TcpStream) -> Result
                 RpcMsgResp::GetTorAddressResp("Maker is not running on TOR".to_string())
             } else {
                 let hostname = maker.get_tor_hostname()?;
-                let address = format!("{}:{}", hostname, maker.config().network_port);
-                RpcMsgResp::GetTorAddressResp(address)
+                RpcMsgResp::GetTorAddressResp(hostname)
             }
         }
         RpcMsgReq::Stop => {
@@ -158,7 +158,7 @@ pub(crate) fn start_rpc_server<M: MakerRpc>(maker: Arc<M>) -> Result<(), MakerEr
     let listener = Arc::new(TcpListener::bind(&rpc_socket)?);
     log::info!(
         "[{}] RPC socket binding successful at {}",
-        maker.config().network_port,
+        maker.log_id(),
         rpc_socket
     );
 
